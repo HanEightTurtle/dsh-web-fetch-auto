@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "自动网页抓取",
+    "description": "先用伪装指纹的快速 HTTP；页面需要 JavaScript 或遇到反爬挑战时，改用本地启动或通过 CDP/Playwright 端点连接的无头 Chromium。只替换抓取后端，不新增工具；可在插件页配置。",
+    "detail": "docs/DETAIL.md"
+  }
+}

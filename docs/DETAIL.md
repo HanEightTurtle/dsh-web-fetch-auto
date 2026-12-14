@@ -1,0 +1,244 @@
+# Auto web fetch
+
+`web_fetch` already exists in DeepSeek Harness: `@deepseek-ai/dsh-tool-web` owns
+its schema, prompt text and result card, and asks `ctx.web` for the body. This
+bundle registers one more `ctx.web` fetch provider with the id `auto` and pins
+the composition to it. The tool itself is untouched, so the model sees the same
+`web_fetch(url)`, the same description and the same result card — only the
+backend that retrieves the page changes.
+
+Open **Plugins → Auto web fetch** to configure it. The page reads the running
+row config and saves a validated candidate through the profile's configEditor;
+the plugin restarts after a save. The basic form shows browser mode, browser
+source (local executable path or browser endpoint), connection protocol,
+browser endpoint and proxy; the proxy row has a **Test** button that probes
+reachability from the DSH Host process (not from the browser) using the current
+form value. User-Agent, headless mode, navigation condition,
+limits, timeouts, launch arguments and the advanced JSON fields are folded under
+**Advanced options**.
+
+The built-in `http` provider stays mounted. Switch the Web fetch provider in
+settings to `http` to bypass this bundle, or remove the bundle to return the
+composition to its original backend.
+
+## How a fetch is served
+
+A request always starts as anonymous HTTP. When the DSH proxy policy routes a
+request through a proxy, `impit` sends the GET with a Chrome TLS and HTTP/2
+fingerprint and an explicit `proxyUrl`; when no ambient proxy variables are set,
+direct requests also use `impit`. If ambient proxy variables exist but the DSH
+policy decides a URL is direct (for loopback, `NO_PROXY`, or a direct scheme),
+the request goes through the process-wide DSH fetch dispatcher instead, because
+`impit` would otherwise read its own environment proxy settings and bypass that
+decision. Redirects are followed manually (up to five hops), revalidating every
+target URL, rejecting malformed `Location` headers as `WEB_PROVIDER_ERROR`, and
+resolving the proxy policy for each hop. Responses are capped by bytes and
+characters. A missing `Content-Type` is rejected as
+`WEB_UNSUPPORTED_CONTENT_TYPE`, unknown charset declarations are rejected before
+the body is read, and malformed charset declarations that contain a UTF-8 label
+use strict UTF-8 decoding.
+
+`auto` then escalates to a browser only on evidence:
+
+| Evidence | Escalation |
+| --- | --- |
+| Transport failure (DNS, connection, TLS, or a transport-level timeout before the overall request deadline) while the request is still active | Browser |
+| Unsupported or missing media type, unsupported charset, or declared response size above the HTTP cap | Return the original error |
+| Caller cancellation or request deadline | Stop with `WEB_ABORTED` or `WEB_FETCH_TIMEOUT` |
+| 403, 429 or 503 with `cf-mitigated: challenge` or a challenge body marker | Browser |
+| 2xx HTML whose visible text is under `minTextChars` and that carries an SPA marker or several scripts | Browser |
+| Any other response, including ordinary 404/500 pages, text and JSON | Returned as is |
+| `browser: always` | Every HTML page is rendered |
+| `browser: never` | HTTP only |
+
+The browser tier drives a real Chromium in-process through `patchright` only
+(same API as Playwright, patched against automation detection). With a remote
+endpoint there is no local browser process or profile, though patchright still
+creates a temporary artifacts directory; a local launch starts a Chromium child
+process and creates temporary profile/artifacts directories. It gets a browser
+in one of two ways:
+
+1. **An existing endpoint.** `browserEndpoint` (or its deprecated alias
+   `cdpEndpoint`), a `playwrightArgs` endpoint, or `$DSH_BROWSER_ENDPOINT`
+   (legacy `$DSH_BROWSER_CDP_ENDPOINT`) is used. No local port or protocol is
+   probed. CDP endpoints use `connectOverCDP`; a Playwright browser-server
+   endpoint uses `chromium.connect`. `connectMode: auto` picks `endpoint` for
+   WebSocket URLs without `/devtools/` or when `playwrightArgs` selects
+   `--endpoint`, otherwise CDP; `cdp` and `endpoint` force a protocol. A
+   browserless sidecar, a desktop Chrome started with
+   `--remote-debugging-port`, or a Playwright browser server all work; the
+   plugin downloads nothing and inherits whatever that browser does.
+2. **A local launch.** With no endpoint, it launches the local Chromium with
+   `patchright`. `chromeExecutablePath` selects the binary; empty auto-detects
+   an installed system Chrome/Chromium executable (file existence only).
+   `chromeChannel`/`--channel` can select a channel instead. The plugin never
+   downloads a browser automatically: if no existing executable or endpoint is
+   available, the browser tier fails with an error and the HTTP tier result is
+   used. Defaults are headless, a Chrome 159 User-Agent, and
+   `--disable-blink-features=AutomationControlled`; `launchArgs` and
+   `launchOptions` tune the launch.
+
+Every fetch gets a fresh browser context, so cookies and storage never leak
+between fetches, and downloads are disabled. Cancelling a request closes its
+own context. Other requests keep using the shared browser. A failed connection
+or a disconnect lets the next request open a new connection. Unloading the
+plugin closes the shared connection.
+
+### Browser proxy routing
+
+- With an explicit `proxy` config, the browser context uses that proxy for all
+  requests.
+- With no explicit `proxy`, a local launch or loopback CDP endpoint uses an
+  in-process loopback bridge. The browser context points at the bridge, and the
+  bridge asks the DSH proxy policy (`proxyRouteFor`) for every HTTP request and
+  CONNECT tunnel before forwarding it directly or through that route's upstream
+  proxy. This keeps `NO_PROXY` host/domain suffix rules, port-scoped entries,
+  CIDR non-matches, whole-`127.0.0.0/8` loopback behavior and per-scheme proxies
+  aligned with the DSH policy, including subresources.
+- A remote (non-loopback) endpoint cannot reach the loopback bridge. There:
+  - If the requested URL is proxied, the context gets that proxy plus a Chromium
+    bypass list built from `NO_PROXY`.
+  - If the requested URL is direct because of a host/domain `NO_PROXY` rule,
+    the context gets a same-scheme proxy (discovered with local route probes of
+    random hostnames that never make a network request) so external
+    subresources still use the configured proxy, while the bypass list keeps
+    the requested host direct.
+  - If the direct decision cannot be represented by Chromium's bypass list
+    (a port-scoped rule, CIDR range, or no same-scheme proxy while the other
+    scheme is proxied), the browser tier fails rather than silently sending the
+    main navigation through a different route. The HTTP result is then used or
+    the error is reported.
+- If policy resolution fails, the fetch fails with `WEB_PROVIDER_ERROR` rather
+  than silently connecting directly.
+
+The browser tier verifies TLS certificates by default. `ignoreHttpsErrors`
+opts in to ignoring certificate errors for pages rendered through the browser,
+which weakens HTTPS verification and should be used only for trusted targets.
+
+A navigation timeout still returns the rendered HTML only when a final main-frame
+HTTP response arrived (not an intermediate redirect) and the committed page URL
+is not `about:blank`; the response's real status is kept. A navigation with no
+HTTP response is reported as a browser failure rather than fabricated as HTTP
+200. If the browser tier fails after HTTP produced a result, that HTTP result is
+kept.
+
+## Requirements
+
+- **DeepSeek Harness** `0.2.2-rc.5` with its `@deepseek-ai/dsh-web`,
+  `@deepseek-ai/dsh-http-proxy` and `@deepseek-ai/schemastery` peers, and
+  Node.js `>=24.9.0`.
+- **A browser** for the tier-2 path: either a running CDP endpoint or Playwright
+  browser server, or an existing local Chrome/Chromium executable (configured by
+  path or auto-detected in common system install locations). The plugin never
+  downloads a browser. Static pages never need one. A
+  Playwright browser server and the bundled client should use a compatible
+  Playwright version (this bundle pins the patchright/Playwright 1.62 line,
+  matching DSH's bundled Playwright gateway).
+- **impit** and **patchright** are npm dependencies of this bundle.
+
+## Configuration
+
+Set fields under the `web-fetch-auto` row in the profile patch. Every field has a
+default.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `browser` | `auto` | `auto`, `always` or `never`; selects the escalation policy above. |
+| `browserEndpoint` | `""` | Existing browser endpoint: a CDP URL (`http://host:port`, `ws://host/devtools/browser/…`) or a Playwright browser-server URL (`ws://host:port/…`, for example `ws://127.0.0.1:3000/chromium/playwright`). Empty uses `$DSH_BROWSER_ENDPOINT` (legacy `$DSH_BROWSER_CDP_ENDPOINT`), otherwise launches locally. Cannot disagree with a `--endpoint`/`--cdp` argument. |
+| `cdpEndpoint` | `""` | Deprecated alias of `browserEndpoint`, kept for existing profiles. |
+| `connectMode` | `auto` | `cdp` connects with `connectOverCDP`; `endpoint` connects to a Playwright browser-server endpoint with `chromium.connect`; `auto` picks `endpoint` for WebSocket URLs without `/devtools/` or when `playwrightArgs` selects `--endpoint`, otherwise CDP. |
+| `chromeExecutablePath` | `""` | Local Chrome/Chromium executable path. Empty auto-detects an installed system executable by file existence. The plugin never downloads a browser. |
+| `playwrightArgs` | `[]` | Playwright CLI-style arguments: `--endpoint <url>`, `--cdp <url>`, `--connect-timeout <ms>`, `--channel <name>`, `--executable-path <path>`, `--headless[=true\|false]`, `--headed`. Endpoint values must be valid `http(s)://` or `ws(s)://` URLs; `--endpoint` and `--cdp` cannot be combined. Unrecognized flags (or flags after `--`) are passed to a local Chromium launch. CLI flags override the matching scalar config fields. |
+| `connectOptions` | `{}` | Extra object passed to Playwright's `connect`/`connectOverCDP`, overriding derived defaults (for example `headers`, `timeout`, `slowMo`). |
+| `connectTimeoutMs` | `5000` | Connection timeout in milliseconds (overridden by `--connect-timeout` or `connectOptions.timeout`). |
+| `launchOptions` | `{}` | Extra object passed to Playwright's local `chromium.launch`, overriding derived defaults. If `launchOptions.args` is set it replaces the derived/configured launch argument list rather than appending; it must be an array of strings. |
+| `launchArgs` | `[]` | Additional Chromium launch arguments for a local launch; `--disable-blink-features=AutomationControlled` is always prepended. |
+| `headless` | `true` | Whether a local launch is headless. |
+| `chromeChannel` | `""` | Local launch channel, e.g. `chrome` or `chromium`. |
+| `waitUntil` | `load` | Navigation condition. `load` returns after the load event; `networkidle` waits for 500 ms of network quiet and can time out on pages with long polling or streaming. |
+| `browserTimeoutMs` | `15000` | Navigation bound. Keep it below the tool call budget (`web_fetch`'s `fetchTimeoutMs`, 30 s by default) so a timed-out page can still return its rendered DOM before the tool deadline cancels everything. |
+| `maxResponseBytes` | `5000000` | HTTP body byte cap. |
+| `maxBodyChars` | `100000` | Decoded body character cap. |
+| `maxHtmlChars` | `400000` | Rendered HTML character cap after the DOM has been serialized. |
+| `minTextChars` | `300` | Visible-text threshold for the JavaScript-shell check. |
+| `userAgent` | Chrome 159 UA (`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36`) | `User-Agent` for both tiers; empty keeps each tier's own identity. |
+| `ignoreHttpsErrors` | `false` | Ignore TLS certificate errors in the browser tier. Off by default; enabling weakens HTTPS verification. |
+| `proxy` | `""` | Explicit proxy URL applied uniformly to HTTP and the browser; use `http://` or `socks5h://`. `socks5h://` resolves DNS through the proxy in both tiers (`impit` gets `socks5h://`; Chromium's context proxy is given `socks5://`, whose SOCKS5 mode also resolves remotely). Plain `socks5://` resolves names locally and may fail with proxies that only accept hostnames; `socks4://` is also accepted. Empty follows the process-wide DSH proxy policy, including `NO_PROXY`. Authenticated SOCKS proxies are rejected because Chromium's per-context proxy does not support them. The **Test** button checks reachability from the DSH Host process (TCP connect, plus a SOCKS5 no-auth greeting) and does not navigate the browser. |
+| `requestTimeoutMs` | `120000` | Overall safety deadline for one fetch. |
+
+The timeout fields require integer milliseconds from 1 through 2,147,483,647.
+The tool's own `fetchTimeoutMs` still applies. The request deadline covers both
+tiers, including browser startup and navigation.
+
+Example Playwright connection arguments:
+
+```yaml
+- id: web-fetch-auto
+  name: dsh-web-fetch-auto
+  config:
+    # Playwright browser server endpoint (chromium.connect), not CDP:
+    playwrightArgs: ['--endpoint', 'ws://127.0.0.1:3000/playwright']
+    connectOptions:
+      headers: { Authorization: 'Bearer <token>' }
+    # Or a CDP endpoint (connectOverCDP):
+    # playwrightArgs: ['--cdp', 'http://127.0.0.1:9222']
+```
+
+`--endpoint` and `--cdp` speak different Playwright protocols; use
+`--endpoint` for a Playwright browser server (`chromium.connect`) and `--cdp`
+for a Chrome DevTools Protocol endpoint (`connectOverCDP`). A browser server
+and a Playwright client should use compatible Playwright major/minor versions.
+`connectMode` and the CLI endpoint flags must agree; conflicting configuration
+is rejected at registration.
+
+## Limitations
+
+- An endpoint started by someone else is only as stealthy as that browser.
+  `patchright` only patches a browser it launches; use a stealth Chromium image
+  or a stealth browser behind the endpoint when that matters.
+- A browserless/Chromium image does not solve Cloudflare interactive challenges
+  by itself. A page that stays blocked is returned with the status the browser
+  actually received, so the model can tell it was blocked.
+- Browser rendering is a last resort, not a scraper: there is no selector, no
+  click, no waiting for arbitrary content, no screenshot and no session reuse.
+  The output is the rendered DOM, which `dsh-tool-web` converts to Markdown with
+  the same rules as any other HTML body.
+- An endpoint that accepts connections but cannot reach the target network
+  (for example a sidecar in another namespace) fails the render; the HTTP result
+  is then returned so a static page still works.
+- **Remote browser proxy routing is best-effort for subresources.** A browser
+  on another machine or container cannot reach the loopback bridge. The context
+  gets one proxy and a Chromium bypass list, so the main navigation is kept on
+  its DSH route (the browser tier refuses if that route cannot be expressed),
+  but a subresource on the other scheme or with a port-scoped bypass rule may
+  not match the DSH policy exactly. A loopback CDP endpoint is assumed to share
+  this machine's network namespace (a port-forwarded container endpoint may not
+  reach the bridge, in which case the browser tier fails or falls back to HTTP).
+  Use a loopback/local browser or an explicit `proxy` config when exact browser
+  routing matters.
+- **Rendered DOM is serialized before caps apply.** `maxHtmlChars` and
+  `maxBodyChars` truncate the string after `page.content()`, so a very large DOM
+  can still consume memory before truncation. Browser downloads are disabled
+  (`acceptDownloads: false`).
+- **Proxied impit request-phase cancellation is bounded, not immediate.** When
+  impit's native request has not yet received response headers, its JS wrapper
+  cannot abort it directly; the request is bounded by the remaining request
+  deadline through impit's native timeout.
+
+## Tests
+
+`npm run check` runs syntax checks plus the manifest/locale/icon checker.
+`npm test` runs the policy, local HTTP and fake-driver tests. They cover
+response limits, redirects and per-hop proxy resolution, shell detection,
+cancellation, timeouts, status propagation, proxy bridge routing, TLS defaults,
+navigation timeout retention and response selection, launch fallback and
+reconnection.
+
+Set `BROWSER_TEST_ENDPOINT` (or legacy `CDP_TEST_ENDPOINT`) to include the
+real-browser smoke test, for example
+`BROWSER_TEST_ENDPOINT=http://127.0.0.1:9222 npm test` or
+`BROWSER_TEST_ENDPOINT=ws://127.0.0.1:3000/chromium/playwright npm test`. It
+checks the rendered DOM of two fixture pages and verifies that the browser loads
+an external script through a local fixture proxy. The browser must be able to
+reach the test process. With no endpoint set, the suite reports this test as
+skipped.

@@ -1,0 +1,83 @@
+{
+  "name": "dsh-web-fetch-auto",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Auto web fetch backend for DeepSeek Harness: impersonated HTTP first, patchright Chromium via a local browser or CDP/Playwright endpoint when a page needs JavaScript",
+  "icon": "./assets/icon-180.png",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HanEightTurtle/dsh-web-fetch-auto.git"
+  },
+  "homepage": "https://github.com/HanEightTurtle/dsh-web-fetch-auto#readme",
+  "bugs": "https://github.com/HanEightTurtle/dsh-web-fetch-auto/issues",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "assets/icon-180.png",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "check": "node --check index.js && node --check client.js && node --check lib/browser.js && node --check lib/classify.js && node --check lib/http-tier.js && node --check lib/policy.js && node --check lib/provider.js && node --check lib/proxy-bridge.js && node --check lib/proxy-test.js && node --check lib/settings-rpc.js && node scripts/check-manifest.mjs",
+    "test": "node test/run.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "dependencies": {
+    "impit": "^0.14.10",
+    "patchright": "~1.62.3"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "~3.19.0",
+    "@deepseek-ai/dsh-web": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-http-proxy": "0.2.2-rc.5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/schemastery": {
+      "optional": false
+    },
+    "@deepseek-ai/dsh-web": {
+      "optional": false
+    },
+    "@deepseek-ai/dsh-http-proxy": {
+      "optional": false
+    }
+  },
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "web-fetch",
+    "web-fetch-auto",
+    "playwright",
+    "patchright"
+  ]
+}

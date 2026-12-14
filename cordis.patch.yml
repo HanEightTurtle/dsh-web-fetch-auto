@@ -1,0 +1,23 @@
+# Replaces the web fetch backend only. `web_fetch` itself, its schema, prompt
+# text and result card stay in @deepseek-ai/dsh-tool-web, so the model-facing
+# tool context is unchanged. @deepseek-ai/dsh-web-fetch-http stays mounted as
+# the manual escape hatch: switch the Web fetch provider in settings to `http`.
+- id: web
+  name: '@deepseek-ai/dsh-web'
+  config:
+    fetchProvider: auto
+
+- insert:
+    - id: web-fetch-auto
+      name: 'dsh-web-fetch-auto'
+      config:
+        browser: auto
+        # CDP URL (http://host:port, ws://host/devtools/browser/...) or
+        # Playwright browser-server URL (ws://host:port/...). Empty uses
+        # $DSH_BROWSER_ENDPOINT / $DSH_BROWSER_CDP_ENDPOINT, then launches a
+        # local browser detected by executable path. Edit this on the plugin page.
+        browserEndpoint: ''
+        # auto, cdp (connectOverCDP) or endpoint (chromium.connect). auto
+        # infers Playwright endpoints from WebSocket URLs outside /devtools/.
+        connectMode: auto
+        playwrightArgs: []

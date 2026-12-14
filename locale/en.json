@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Auto web fetch",
+    "description": "Fast impersonated HTTP first, then a headless Chromium launched locally or reached through a CDP or Playwright endpoint when a page needs JavaScript or hits a bot challenge. Replaces the fetch backend, not the tool; configure it on the plugin page.",
+    "detail": "docs/DETAIL.md"
+  }
+}
