@@ -47,21 +47,31 @@ limitations.
 ## Install
 
 Install the bundle from **Plugins → Add plugin** in DSH (or with
-`plugin_manager`'s `install_bundle`). Use the Plugins page rather than
-`dsh plugin add` alone: the latter only forwards to pnpm and does not select
-the bundle in the profile.
-
-A Git install must be pinned to a full commit; DSH records a Git bundle's
-origin only from that form, and a branch or tag install cannot be updated in
-place:
+`plugin_manager`'s `install_bundle`) from npm:
 
 ```text
-github:HanEightTurtle/dsh-web-fetch-auto#<40-character-commit>
+dsh-web-fetch-auto
 ```
 
-This package is distributed from GitHub only (not published to npm), so a Git
-install pinned to a full commit or a local directory install is the way to use
-it.
+Use the Plugins page or `install_bundle` rather than `dsh plugin add` alone:
+the latter only forwards to pnpm and does not select the bundle in the profile.
+The Plugins page can update registry installs by version. Available versions:
+
+```sh
+npm view dsh-web-fetch-auto version
+```
+
+The repository can also be installed from Git pinned to a full commit, but
+prefer the npm package for normal use. Current DSH Git update checks accept
+only 40-character commit hashes, while this repository uses SHA-256
+64-character commits, so a Git install cannot be updated in place through
+DSH's Update action. A local directory `link:` install is also supported for
+development.
+
+Release publishing runs in CI: pushing a `vX.Y.Z` tag triggers the `publish`
+workflow, which fails if the tag and `package.json`'s `version` disagree and
+otherwise publishes through npm's trusted publisher. No npm token is stored in
+the repository or in Actions secrets.
 
 The package's `cordis.patch.yml` pins the Web fetch provider to `auto` and
 inserts the `web-fetch-auto` row, so a normal install needs no manual YAML.
@@ -95,4 +105,4 @@ skipped.
 
 ## License
 
-MIT. Current version: `0.0.4`.
+MIT. Current version: `0.0.5`.

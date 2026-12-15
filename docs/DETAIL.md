@@ -63,7 +63,7 @@ UTF-8 label use strict UTF-8 decoding.
 | Evidence | Escalation |
 | --- | --- |
 | Transport failure that is not DNS, refused-connection or certificate failure | Browser |
-| DNS failure, refused connection, certificate error, unsupported/missing media type, unsupported charset, or declared response size above the HTTP cap | Return the original error with a short diagnostic (for example `DNS lookup failed for "host"`); raw transport details stay in `cause` and debug logs |
+| DNS failure, refused/unreachable connection (including socket hang up, empty reply, connection reset, remote protocol error), certificate error, unsupported/missing media type, unsupported charset, or declared response size above the HTTP cap | Return the original error with a short diagnostic (for example `DNS lookup failed for "host"` or `connection failed for "host"`); raw transport details stay in `cause` and debug logs |
 | Caller cancellation or request deadline | Stop with `WEB_ABORTED` or `WEB_FETCH_TIMEOUT` |
 | Challenge response: `cf-mitigated: challenge`, an error status with a challenge marker, or a 200/202 soft challenge page with a strong marker or a localized challenge phrase and little visible text | Browser |
 | 2xx HTML whose visible text is under `minTextChars` and that carries framework markup, a dynamic/module script, at least two non-analytics app scripts, or one non-analytics script with an empty app mount point | Browser |

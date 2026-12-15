@@ -21,6 +21,7 @@ const mustExist = (pattern, label) => {
 
 const pkg = JSON.parse(readFileSync(at('package.json'), 'utf8'))
 if (typeof pkg.name !== 'string' || pkg.name.length === 0) fail('package.json name is missing')
+if (pkg.private === true) fail('package.json must not be private for npm publishing')
 if (typeof pkg.version !== 'string' || !/^\d+\.\d+\.\d+/.test(pkg.version)) fail('package.json version is not semver')
 if (pkg.type !== 'module') fail('package.json type must be module')
 if (typeof pkg.description !== 'string' || pkg.description.trim() === '') fail('package.json description is missing')

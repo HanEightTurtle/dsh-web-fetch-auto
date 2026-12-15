@@ -956,7 +956,7 @@ test('a navigation timeout keeps the rendered DOM when the main response arrived
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   t.after(() => provider.dispose())
   const result = await provider.fetch({ url: 'https://example.test/' })
   assert.equal(result.statusCode, 200)
@@ -975,7 +975,7 @@ test('a navigation timeout keeps the final response status, not an intermediate 
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   t.after(() => provider.dispose())
   const result = await provider.fetch({ url: 'https://example.test/' })
   assert.equal(result.statusCode, 404)
@@ -990,7 +990,7 @@ test('a navigation timeout that stopped on an intermediate redirect fails', asyn
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   t.after(() => provider.dispose())
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), { code: 'WEB_PROVIDER_ERROR' })
 })
@@ -1006,7 +1006,7 @@ test('a navigation timeout on an uncommitted about:blank page fails', async t =>
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   t.after(() => provider.dispose())
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), { code: 'WEB_PROVIDER_ERROR' })
 })
@@ -1022,7 +1022,7 @@ test('a navigation timeout that only has head title text fails', async t => {
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   t.after(() => provider.dispose())
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), { code: 'WEB_PROVIDER_ERROR' })
 })
@@ -1033,7 +1033,7 @@ test('a missing HTTP response is reported instead of inventing status 200', asyn
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   t.after(() => provider.dispose())
   await assert.rejects(
     provider.fetch({ url: 'https://example.test/' }),
@@ -1047,7 +1047,7 @@ test('a rendered 404 keeps its status', async () => {
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   const result = await provider.fetch({ url: 'https://example.test/missing' })
   assert.equal(result.statusCode, 404)
   assert.match(result.body.content, /gone/)
@@ -1165,7 +1165,7 @@ test('browser timeout with only a loading label is rejected', async () => {
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), /browser tier: navigation timed out/)
 })
 

@@ -300,10 +300,10 @@ test('a transport error tries the browser and reports both tier failures', async
   const provider = new AutoFetchProvider(ctx, localConfig({}), {
     async render() { return { ok: false, reason: 'no browser' } },
   })
-  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  provider.http.fetch = async () => { throw new Error('connect timed out') }
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), {
     code: 'WEB_PROVIDER_ERROR',
-    message: /HTTP tier: failed to connect for "example\.test"; browser tier: no browser/,
+    message: /HTTP tier: connection timed out for "example\.test"; browser tier: no browser/,
   })
 })
 
@@ -399,6 +399,10 @@ test('DNS, refused and certificate transport errors do not launch the browser an
       /web fetch failed: DNS lookup failed for "example\.test"/,
     ],
     ['connect ECONNREFUSED 127.0.0.1:9', /web fetch failed: connection refused for "example\.test"/],
+    ['socket hang up', /web fetch failed: connection failed for "example\.test"/],
+    ['Error: Empty reply from server', /web fetch failed: connection failed for "example\.test"/],
+    ['read ECONNRESET', /web fetch failed: connection failed for "example\.test"/],
+    ['Remote protocol error occurred.', /web fetch failed: connection failed for "example\.test"/],
     ['unable to verify the first certificate (UNABLE_TO_VERIFY_LEAF_SIGNATURE)', /web fetch failed: TLS certificate verification failed for "example\.test"/],
   ]
   for (const [message, expected] of cases) {
