@@ -95,4 +95,4 @@ skipped.
 
 ## License
 
-MIT. Current version: `0.0.2`.
+MIT. Current version: `0.0.3`.

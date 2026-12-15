@@ -1289,3 +1289,21 @@ test('local executable detection includes the Windows per-user Chrome path', () 
   const paths = localExecutables({ LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' })
   assert.ok(paths.includes('C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe'))
 })
+
+
+test('bridge upstream errors are reported as target unreachable with detail', async () => {
+  const fake = fakeDriver({
+    status: 502,
+    html: '<html><body><pre>bridge upstream failed: getaddrinfo ENOTFOUND localtest.me</pre></body></html>',
+    headers: { [BRIDGE_ERROR_HEADER]: '1' },
+  })
+  const tier = new BrowserTier(ctx, { ...baseConfig, cdpEndpoint: 'http://127.0.0.1:9222' }, {
+    driver: async () => fake.module,
+    endpoint: async (config) => config.cdpEndpoint,
+    proxyFor: () => undefined,
+  })
+  const outcome = await tier.render('http://localtest.me/', { signal: AbortSignal.timeout(5000) })
+  assert.equal(outcome.ok, false)
+  assert.match(outcome.reason, /^target unreachable via the local proxy bridge: getaddrinfo ENOTFOUND localtest\.me$/)
+  await tier.dispose()
+})

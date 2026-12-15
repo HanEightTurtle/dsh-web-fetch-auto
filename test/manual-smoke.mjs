@@ -42,6 +42,16 @@ test('real browser renders asynchronous and short synchronous pages and proxies 
     } else if (url.pathname === '/spa-sync') {
       response.writeHead(200, { 'content-type': 'text/html' })
       response.end('<div id="root">loading</div><script>document.getElementById("root").textContent="Sync JS"</script>')
+    } else if (url.pathname === '/todomvc.js') {
+      response.writeHead(200, { 'content-type': 'application/javascript' })
+      response.end("document.querySelector('.todoapp').innerHTML = '<h1>Todo</h1>'")
+    } else if (url.pathname === '/noop.js') {
+      response.writeHead(200, { 'content-type': 'application/javascript' })
+      response.end('void 0')
+    } else if (url.pathname === '/todomvc') {
+      response.writeHead(200, { 'content-type': 'text/html' })
+      response.end('<section class="todoapp"></section><p>' + 'footer text '.repeat(15).trim()
+        + '</p><script src="/todomvc.js"></script><script src="/noop.js"></script>')
     } else {
       response.writeHead(404).end()
     }
@@ -67,6 +77,11 @@ test('real browser renders asynchronous and short synchronous pages and proxies 
 
   const sync = await provider.fetch({ url: origin + '/spa-sync' })
   assert.match(sync.body.content, /<div id="root">Sync JS<\/div>/)
+
+  const todo = await provider.fetch({ url: origin + '/todomvc' })
+  assert.equal(todo.tier, 'browser')
+  assert.equal(todo.escalation, 'shell')
+  assert.match(todo.body.content, /<section class="todoapp"><h1>Todo<\/h1><\/section>/)
 
   const proxied = await providerFor(origin).fetch({ url: proxyOrigin + '/spa' })
   assert.match(proxied.body.content, /<div id="root"><h1>Rendered by JS<\/h1><\/div>/)

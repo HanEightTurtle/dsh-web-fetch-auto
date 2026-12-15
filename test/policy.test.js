@@ -161,3 +161,11 @@ test('truncateHtml cuts on a safe boundary and closes open raw-text blocks', () 
   assert.match(cut.text, /<\/script>$/)
   assert.doesNotMatch(cut.text, /<p$/)
 })
+
+
+test('TodoMVC-style page with two app scripts and 155 visible chars escalates', () => {
+  const html = '<section class="todoapp"></section><p>' + 'footer text '.repeat(15).trim() + '</p>'
+    + '<script src="js/director.js"></script><script src="js/bundle.js"></script>'
+  assert.equal(looksLikeShell(html, 300), true)
+  assert.equal(looksLikeShell(html, 100), false)
+})

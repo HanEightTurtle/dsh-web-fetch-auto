@@ -453,3 +453,28 @@ test('browser post-validation reports challenge pages rendered directly', async 
   })
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), /anti-bot challenge/)
 })
+
+
+test('browser shell validation accepts equal-length visible content replacement', async () => {
+  const browser = {
+    async render(url, options) {
+      assert.equal(options.reason, 'shell')
+      return {
+        ok: true,
+        status: 200,
+        url,
+        headers: { 'content-type': 'text/html' },
+        html: '<div id="root">Sync JS</div><script src="/app.js"></script>',
+        truncated: false,
+      }
+    },
+    async dispose() {},
+  }
+  const provider = new AutoFetchProvider(ctx, localConfig({}), browser)
+  const shell = '<div id="root">loading</div><script src="/app.js"></script>'
+  provider.http.fetch = async url => ({ url: url.href, statusCode: 200, kind: 'html', html: shell, body: shell, truncated: false })
+  const result = await provider.fetch({ url: 'http://127.0.0.1:1/' })
+  assert.match(result.body.content, /Sync JS/)
+  assert.equal(result.tier, 'browser')
+  assert.equal(result.escalation, 'shell')
+})
