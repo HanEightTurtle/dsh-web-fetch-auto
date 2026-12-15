@@ -54,7 +54,7 @@ test('real browser renders asynchronous and short synchronous pages and proxies 
   })
   const origin = `http://${host}:${server.address().port}`
   const providerFor = (proxy = '') => {
-    const config = Config({ browserEndpoint: endpoint, proxy, waitUntil: 'networkidle', requestTimeoutMs: 30_000, browserTimeoutMs: 20_000 })
+    const config = Config({ browserEndpoint: endpoint, proxy, waitUntil: 'networkidle', requestTimeoutMs: 30_000, browserTimeoutMs: 20_000, allowPrivateAddresses: true })
     const provider = new AutoFetchProvider({}, config)
     t.after(() => provider.dispose())
     return provider

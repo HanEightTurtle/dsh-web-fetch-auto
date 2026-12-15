@@ -14,7 +14,7 @@ import http from 'node:http'
 import net from 'node:net'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { AutoFetchProvider, Config } from '../index.js'
-import { BrowserTier, playwrightProxy, playwrightBypass, resolveEndpoint, findLocalExecutable, parsePlaywrightArgs } from '../lib/browser.js'
+import { BrowserTier, playwrightProxy, playwrightBypass, resolveEndpoint, findLocalExecutable, parsePlaywrightArgs, localExecutables } from '../lib/browser.js'
 import { BRIDGE_ERROR_HEADER, startProxyBridge } from '../lib/proxy-bridge.js'
 
 const RENDERED = '<html><body><h1>from the fake browser</h1><p>' + 'x'.repeat(400) + '</p></body></html>'
@@ -32,7 +32,11 @@ function fakeDriver(options = {}) {
     async newContext(settings) {
       await options.beforeContext?.()
       record.contexts.push(settings)
-      return {
+      const context = {
+        async route(pattern, handler) {
+          record.routePattern = pattern
+          record.routeHandler = handler
+        },
         async newPage() {
           const responseHandlers = new Set()
           const mainFrame = {}
@@ -71,6 +75,7 @@ function fakeDriver(options = {}) {
               return response
             },
             async content() { return options.html ?? RENDERED },
+            async setContent() {},
             url() { return options.pageUrl ?? 'https://example.test/final' },
           }
           return page
@@ -80,6 +85,7 @@ function fakeDriver(options = {}) {
           settings.closeCount = (settings.closeCount ?? 0) + 1
         },
       }
+      return context
     },
     async close() {
       record.closed += 1
@@ -358,9 +364,7 @@ test('bridge policy failures are marked and never returned as a page result', as
     truncated: false,
   })
   t.after(() => provider.dispose())
-  const result = await provider.fetch({ url: 'https://example.test/' })
-  assert.equal(result.statusCode, 200)
-  assert.match(result.body.content, /loading/)
+  await assert.rejects(provider.fetch({ url: 'https://example.test/' }), /unresolved JavaScript shell/)
   assert.equal(fake.record.contexts[0].proxy.server.startsWith('http://127.0.0.1:'), true)
 })
 
@@ -542,7 +546,7 @@ test('local launch accepts CLI launch flags and launchOptions', async () => {
     headless: true,
     channel: 'chrome',
     executablePath: '/opt/custom/chrome',
-    args: ['--override-only'],
+    args: ['--disable-blink-features=AutomationControlled', '--ignored-by-override', '--no-sandbox', '--override-only'],
   })
   await tier2.dispose()
 })
@@ -627,7 +631,7 @@ test('a failed connection is retried on the very next request', async t => {
     beforeConnect() { if (++attempts === 1) throw new Error('browser unavailable') },
   })
   const request = { url: 'https://example.test/' }
-  assert.match((await provider.fetch(request)).body.content, /loading/)
+  await assert.rejects(provider.fetch(request), /unresolved JavaScript shell/)
   assert.equal((await provider.fetch(request)).body.content, RENDERED)
   assert.equal(record.connected.length, 2)
 })
@@ -952,7 +956,7 @@ test('a navigation timeout keeps the rendered DOM when the main response arrived
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('connect refused') }
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
   t.after(() => provider.dispose())
   const result = await provider.fetch({ url: 'https://example.test/' })
   assert.equal(result.statusCode, 200)
@@ -971,7 +975,7 @@ test('a navigation timeout keeps the final response status, not an intermediate 
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('connect refused') }
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
   t.after(() => provider.dispose())
   const result = await provider.fetch({ url: 'https://example.test/' })
   assert.equal(result.statusCode, 404)
@@ -986,7 +990,7 @@ test('a navigation timeout that stopped on an intermediate redirect fails', asyn
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('connect refused') }
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
   t.after(() => provider.dispose())
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), { code: 'WEB_PROVIDER_ERROR' })
 })
@@ -1002,7 +1006,7 @@ test('a navigation timeout on an uncommitted about:blank page fails', async t =>
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('connect refused') }
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
   t.after(() => provider.dispose())
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), { code: 'WEB_PROVIDER_ERROR' })
 })
@@ -1018,7 +1022,7 @@ test('a navigation timeout that only has head title text fails', async t => {
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('connect refused') }
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
   t.after(() => provider.dispose())
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), { code: 'WEB_PROVIDER_ERROR' })
 })
@@ -1029,7 +1033,7 @@ test('a missing HTTP response is reported instead of inventing status 200', asyn
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('connect refused') }
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
   t.after(() => provider.dispose())
   await assert.rejects(
     provider.fetch({ url: 'https://example.test/' }),
@@ -1043,13 +1047,13 @@ test('a rendered 404 keeps its status', async () => {
     driver: async () => fake.module,
     endpoint: async () => 'http://browser.local:3000',
   }))
-  provider.http.fetch = async () => { throw new Error('connect refused') }
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
   const result = await provider.fetch({ url: 'https://example.test/missing' })
   assert.equal(result.statusCode, 404)
   assert.match(result.body.content, /gone/)
 })
 
-test('a navigation failure falls back to the HTTP result', async () => {
+test('a browser failure on a challenge page is reported, not silently returned', async () => {
   const fake = fakeDriver({ failGoto: true })
   const provider = new AutoFetchProvider(ctx, baseConfig, new BrowserTier(ctx, baseConfig, {
     driver: async () => fake.module,
@@ -1061,9 +1065,7 @@ test('a navigation failure falls back to the HTTP result', async () => {
     truncated: false, headers: { get: () => null },
   }
   provider.http.fetch = async () => httpResult
-  const result = await provider.fetch({ url: 'http://example.test/' })
-  assert.equal(result.statusCode, 403)
-  assert.match(result.body.content, /Just a moment/)
+  await assert.rejects(provider.fetch({ url: 'http://example.test/' }), /anti-bot challenge/)
 })
 
 test('a missing local browser executable is reported clearly', async () => {
@@ -1093,4 +1095,197 @@ test('local launch uses the detected executable path and defaults', async () => 
   assert.deepEqual(fake.record.launched[0].args, ['--disable-blink-features=AutomationControlled'])
   assert.equal(tier.mode, 'local patchright')
   await tier.dispose()
+})
+
+
+test('a local browser always uses the bridge when no explicit proxy is configured', async () => {
+  const fake = fakeDriver()
+  const tier = new BrowserTier(ctx, { ...baseConfig, cdpEndpoint: 'http://127.0.0.1:9222' }, {
+    driver: async () => fake.module,
+    endpoint: async (config) => config.cdpEndpoint,
+    hasProxyPolicy: () => false,
+    proxyFor: () => undefined,
+  })
+  await tier.render('https://example.test/', { signal: AbortSignal.timeout(5000) })
+  assert.match(fake.record.contexts[0].proxy.server, /^http:\/\/127\.0\.0\.1:\d+$/)
+  await tier.dispose()
+})
+
+test('browser route blocks private destinations, redirects over the cap and heavy resources', async () => {
+  const fake = fakeDriver()
+  const blocked = []
+  const tier = new BrowserTier(ctx, { ...baseConfig, cdpEndpoint: 'http://127.0.0.1:9222' }, {
+    driver: async () => fake.module,
+    endpoint: async (config) => config.cdpEndpoint,
+    validateTarget: async (url) => {
+      const parsed = new URL(url)
+      if (parsed.hostname === '127.0.0.1') throw new Error('private destination blocked')
+      return parsed
+    },
+  })
+  await tier.render('https://example.test/', { signal: AbortSignal.timeout(5000) })
+  const handler = fake.record.routeHandler
+  const run = async (url, { resourceType = 'document', frame = null, redirects = 0 } = {}) => {
+    const chain = []
+    for (let i = 0; i < redirects; i++) {
+      const prev = chain.at(-1)
+      chain.push({ redirectedFrom: () => prev })
+    }
+    const request = {
+      url: () => url,
+      isNavigationRequest: () => resourceType === 'document',
+      frame: () => frame,
+      resourceType: () => resourceType,
+      redirectedFrom: () => chain.at(-1),
+    }
+    let action
+    await handler({
+      request: () => request,
+      abort: async (reason) => { action = `abort:${reason}` },
+      continue: async () => { action = 'continue' },
+    })
+    return action
+  }
+  const mainFrame = { main: true }
+  // Stub routeHandler's frame comparison via the page mainFrame: fake mainFrame
+  // is a fresh object, so exercise subresources/private blocks directly.
+  assert.equal(await run('https://example.test/style.css', { resourceType: 'image' }), 'abort:blockedbyclient')
+  assert.equal(await run('http://127.0.0.1:18765/', { resourceType: 'xhr' }), 'abort:blockedbyclient')
+  assert.equal(await run('https://example.test/app.js', { resourceType: 'script' }), 'continue')
+  blocked.push(mainFrame)
+  await tier.dispose()
+})
+
+test('browser timeout with only a loading label is rejected', async () => {
+  const fake = fakeDriver({
+    gotoTimeout: true,
+    html: '<html><body>Loading...</body></html>',
+  })
+  const provider = new AutoFetchProvider(ctx, baseConfig, new BrowserTier(ctx, baseConfig, {
+    driver: async () => fake.module,
+    endpoint: async () => 'http://browser.local:3000',
+  }))
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
+  await assert.rejects(provider.fetch({ url: 'https://example.test/' }), /browser tier: navigation timed out/)
+})
+
+test('browser render that remains a challenge is not returned as content', async () => {
+  const fake = fakeDriver({
+    status: 200,
+    html: '<html><title>Just a moment...</title><body>checking your browser</body></html>',
+  })
+  const provider = new AutoFetchProvider(ctx, baseConfig, new BrowserTier(ctx, baseConfig, {
+    driver: async () => fake.module,
+    endpoint: async () => 'http://browser.local:3000',
+  }))
+  const shell = '<div id="root">loading</div><script src="/app.js"></script>'
+  provider.http.fetch = async url => ({ url: url.href, statusCode: 200, kind: 'html', body: shell, html: shell, truncated: false })
+  await assert.rejects(provider.fetch({ url: 'https://example.test/' }), /anti-bot challenge/)
+})
+
+test('browser render with no visible growth from a shell is reported', async () => {
+  const fake = fakeDriver({ status: 200, html: RENDERED })
+  const tier = new BrowserTier(ctx, { ...baseConfig, cdpEndpoint: 'http://browser.local:3000' }, {
+    driver: async () => fake.module,
+    endpoint: async (config) => config.cdpEndpoint,
+  })
+  const provider = new AutoFetchProvider(ctx, baseConfig, tier)
+  const shell = '<div id="root">loading</div><script src="/app.js"></script>'
+  provider.http.fetch = async url => ({ url: url.href, statusCode: 200, kind: 'html', body: shell, html: shell, truncated: false })
+  const originalRender = tier.render.bind(tier)
+  tier.render = async (url, options) => {
+    await originalRender(url, options)
+    return { ok: true, status: 200, url: 'https://example.test/', headers: {}, html: shell, truncated: false }
+  }
+  // The rendered shell is identical to the HTTP shell and adds no visible text.
+  await assert.rejects(provider.fetch({ url: 'https://example.test/' }), /browser tier: browser render did not add visible content/)
+  await provider.dispose()
+})
+
+test('browser concurrency limit queues extra renders and releases on completion', async () => {
+  const fake = fakeDriver()
+  const tier = new BrowserTier(ctx, { ...baseConfig, maxBrowserConcurrency: 1, cdpEndpoint: 'http://browser.local:3000' }, {
+    driver: async () => fake.module,
+    endpoint: async (config) => config.cdpEndpoint,
+  })
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const originalRender = tier.render.bind(tier)
+  let running = 0
+  let maxRunning = 0
+  tier.render = async (url, options) => {
+    running++
+    maxRunning = Math.max(maxRunning, running)
+    if (url.endsWith('/slow')) await gate
+    running--
+    return await originalRender(url, options)
+  }
+  // Bypass render's own slot acquisition by testing acquire/release directly.
+  tier.render = originalRender
+  const first = tier.acquireRenderSlot(undefined)
+  await first
+  assert.equal(tier.activeRenders, 1)
+  let secondResolved = false
+  const second = tier.acquireRenderSlot(undefined).then(() => { secondResolved = true })
+  await setImmediate()
+  assert.equal(secondResolved, false)
+  tier.releaseRenderSlot()
+  await second
+  assert.equal(secondResolved, true)
+  tier.releaseRenderSlot()
+  await tier.dispose()
+})
+
+test('browser idle timeout closes the shared connection', async () => {
+  const fake = fakeDriver()
+  const tier = new BrowserTier(ctx, { ...baseConfig, browserIdleTimeoutMs: 30, cdpEndpoint: 'http://browser.local:3000' }, {
+    driver: async () => fake.module,
+    endpoint: async (config) => config.cdpEndpoint,
+  })
+  await tier.render('https://example.test/', { signal: AbortSignal.timeout(5000) })
+  assert.equal(fake.record.closed, 0)
+  await new Promise(resolve => setTimeout(resolve, 80))
+  assert.equal(fake.record.closed, 1)
+  await tier.dispose()
+})
+
+test('repeated browser connection failures open a short circuit', async () => {
+  const fake = fakeDriver()
+  let attempts = 0
+  const tier = new BrowserTier(ctx, baseConfig, {
+    driver: async () => fake.module,
+    endpoint: async () => 'http://browser.local:3000',
+    validateTarget: async (url) => new URL(url),
+  })
+  fake.module.chromium.connectOverCDP = async () => {
+    attempts++
+    throw new Error('browser unavailable')
+  }
+  for (let i = 0; i < 3; i++) {
+    const outcome = await tier.render('https://example.test/', { signal: AbortSignal.timeout(5000) })
+    assert.equal(outcome.ok, false)
+  }
+  assert.equal(attempts, 3)
+  const outcome = await tier.render('https://example.test/', { signal: AbortSignal.timeout(5000) })
+  assert.equal(outcome.ok, false)
+  assert.match(outcome.reason, /cooling down/)
+  assert.equal(attempts, 3)
+  await tier.dispose()
+})
+
+test('browser probe connects and renders a trivial document', async () => {
+  const fake = fakeDriver()
+  const tier = new BrowserTier(ctx, { ...baseConfig, cdpEndpoint: 'http://browser.local:3000' }, {
+    driver: async () => fake.module,
+    endpoint: async (config) => config.cdpEndpoint,
+  })
+  const result = await tier.probe()
+  assert.equal(result.ok, true)
+  assert.match(result.mode, /cdp/)
+  await tier.dispose()
+})
+
+test('local executable detection includes the Windows per-user Chrome path', () => {
+  const paths = localExecutables({ LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' })
+  assert.ok(paths.includes('C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe'))
 })

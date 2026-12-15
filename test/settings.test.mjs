@@ -156,3 +156,17 @@ test('testProxy RPC validates proxy strings and requires owner admission', async
   const missingPeer = await handler('testProxy', { proxy: 'http://127.0.0.1:1' }, undefined, undefined)
   assert.deepEqual(missingPeer, { ok: false, error: { code: 'forbidden', message: 'owner access required', details: {} } })
 })
+
+
+test('testBrowser RPC validates its candidate config before launching anything', async () => {
+  const handler = settingsHandler()
+  const missing = await handler('testBrowser', {}, undefined, owner)
+  assert.equal(missing.ok, false)
+  assert.equal(missing.error.code, 'bad-request')
+  const invalid = await handler('testBrowser', { config: { maxBrowserConcurrency: 0 } }, undefined, owner)
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.error.code, 'bad-request')
+  const denied = await handler('testBrowser', { config: Config({}) }, undefined, { principal: { kind: 'guest' } })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'forbidden')
+})

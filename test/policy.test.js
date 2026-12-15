@@ -6,6 +6,9 @@ import {
   requireContentType,
   truncateChars,
   validateFetchUrl,
+  validateFetchDestination,
+  isBlockedAddress,
+  truncateHtml,
 } from '../lib/policy.js'
 import {
   escalationReason,
@@ -16,9 +19,31 @@ import {
 
 const headers = (entries = {}) => ({ get: (name) => entries[name.toLowerCase()] ?? null })
 
-test('validateFetchUrl accepts plain http and https', () => {
+test('validateFetchUrl accepts public http and https and blocks private destinations by default', () => {
   assert.equal(validateFetchUrl('https://example.com/a?b=1').host, 'example.com')
-  assert.equal(validateFetchUrl('http://127.0.0.1:8080/').protocol, 'http:')
+  assert.throws(() => validateFetchUrl('http://127.0.0.1:8080/'), { code: 'WEB_BLOCKED_URL' })
+  assert.throws(() => validateFetchUrl('http://169.254.169.254/latest/meta-data/'), { code: 'WEB_BLOCKED_URL' })
+  assert.equal(validateFetchUrl('http://127.0.0.1:8080/', { allowPrivateAddresses: true }).protocol, 'http:')
+})
+
+test('isBlockedAddress covers IPv4/IPv6 private, loopback and embedded ranges', () => {
+  for (const address of ['127.0.0.1', '10.0.0.1', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', '::', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1', '64:ff9b::a00:1']) {
+    assert.equal(isBlockedAddress(address), true, address)
+  }
+  for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) {
+    assert.equal(isBlockedAddress(address), false, address)
+  }
+  assert.equal(validateFetchUrl('http://127.0.0.1./', { allowPrivateAddresses: true }).hostname, '127.0.0.1')
+  assert.throws(() => validateFetchUrl('http://127.0.0.1./'), { code: 'WEB_BLOCKED_URL' })
+})
+
+test('validateFetchDestination rejects hostnames resolving to private addresses', async () => {
+  await assert.rejects(
+    validateFetchDestination('https://rebind.example/', { lookup: async () => [{ address: '127.0.0.1', family: 4 }] }),
+    { code: 'WEB_BLOCKED_URL' },
+  )
+  const url = await validateFetchDestination('https://public.example/', { lookup: async () => [{ address: '93.184.216.34', family: 4 }] })
+  assert.equal(url.host, 'public.example')
 })
 
 test('validateFetchUrl rejects unsupported shapes', () => {
@@ -92,12 +117,14 @@ test('looksLikeShell detects an empty SPA shell only', () => {
   assert.equal(looksLikeShell(`${'<p>text</p>'.repeat(80)}<div id="root"></div>`, 300), false)
 })
 
-test('looksLikeChallenge needs an error status and a signature', () => {
+test('looksLikeChallenge recognizes error, soft and localized challenge pages', () => {
   const body = '<html><title>Just a moment...</title><body>checking your browser</body></html>'
   assert.equal(looksLikeChallenge(403, headers({ 'cf-mitigated': 'challenge' }), body), true)
   assert.equal(looksLikeChallenge(503, headers({ server: 'cloudflare' }), body), true)
   assert.equal(looksLikeChallenge(503, headers({ server: 'cloudflare' }), '<h1>Service maintenance</h1>'), false)
-  assert.equal(looksLikeChallenge(200, headers({ server: 'cloudflare' }), body), false)
+  assert.equal(looksLikeChallenge(200, headers({ server: 'cloudflare' }), body), true)
+  assert.equal(looksLikeChallenge(200, headers(), '<html><body>请完成安全验证后继续访问</body></html>'), true)
+  assert.equal(looksLikeChallenge(200, headers(), '<html><body>' + '作者讨论了 CAPTCHA 的历史与实现。'.repeat(80) + '</body></html>'), false)
   assert.equal(looksLikeChallenge(404, headers(), '<h1>gone</h1>'), false)
 })
 
@@ -115,4 +142,22 @@ test('escalationReason stays quiet for ordinary pages and text', () => {
     html: `<div id="root"></div>${' '.repeat(300)}<script src="a.js"></script><script src="b.js"></script><script src="c.js"></script>`,
   }
   assert.equal(escalationReason(shell, 300), 'shell')
+})
+
+
+test('looksLikeShell detects modern SPA and document.write shells without analytics false positives', () => {
+  const todomvc = '<section class="todoapp"></section><script type="module" src="/assets/index.js"></script>'
+  assert.equal(looksLikeShell(todomvc, 300), true)
+  const docWrite = '<html><body><script>document.write(\'<h1>Quotes</h1>\')</script></body></html>'
+  assert.equal(looksLikeShell(docWrite, 300), true)
+  const counters = '<html><body><h1>Hi</h1>' + '<script src="https://www.google-analytics.com/analytics.js"></script>'.repeat(3) + '</body></html>'
+  assert.equal(looksLikeShell(counters, 300), false)
+})
+
+test('truncateHtml cuts on a safe boundary and closes open raw-text blocks', () => {
+  const html = '<div><p>hello</p><script>var x = "long string"</script><p>after</p></div>'
+  const cut = truncateHtml(html, 26)
+  assert.equal(cut.truncated, true)
+  assert.match(cut.text, /<\/script>$/)
+  assert.doesNotMatch(cut.text, /<p$/)
 })

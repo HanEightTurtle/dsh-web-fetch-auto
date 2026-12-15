@@ -5,19 +5,29 @@ A DeepSeek Harness bundle that registers a `ctx.web` fetch provider named
 when a page needs JavaScript or hits a bot challenge. The browser is either a
 local executable (configured or auto-detected by file existence; no port or
 protocol probing and no browser download) or a running CDP / Playwright
-browser-server endpoint. Under the DSH proxy policy, local browsers route every
-request through a loopback bridge that applies the policy per request. It
-replaces the fetch backend only — `web_fetch`'s schema, prompt text and result
-card stay in `@deepseek-ai/dsh-tool-web`, so no tool context is added.
+browser-server endpoint. Loopback, private, link-local and reserved destinations
+are blocked by default in both tiers, including redirects and browser
+subresources (enable `allowPrivateAddresses` to opt in). Local browsers route
+every request through a loopback bridge that applies the DSH proxy policy per
+request. Successful results are cached briefly, browser concurrency and idle
+lifetime are bounded, and a browser fallback that still lands on a challenge or
+unresolved shell is reported as an error. It replaces the fetch backend only —
+`web_fetch`'s schema, prompt text and result card stay in
+`@deepseek-ai/dsh-tool-web`, so no tool context is added.
 
 Open **Plugins → Auto web fetch** to edit the settings: browser mode, browser
 source (local executable path or endpoint), connection protocol, browser
 endpoint and proxy (use `http://` or `socks5h://`); the proxy row's **Test**
-button checks reachability from the DSH Host process (not from the browser).
+button checks reachability from the DSH Host process (not from the browser),
+and the browser source row's **Test browser** button connects/launches the
+configured browser and renders a trivial probe document.
 Timeouts, limits, User-Agent,
 headless mode and launch options live in the collapsed **Advanced options**.
-Defaults use headless launch, a Chrome 159 User-Agent and patchright's
-automation-safe launch defaults.
+Defaults use headless launch, an empty User-Agent (each tier keeps its own
+identity, keeping the browser UA aligned with its client hints) and
+patchright's automation-safe launch defaults. Browser launch arguments from
+`launchArgs`, `playwrightArgs`, and `launchOptions.args` are merged so the
+AutomationControlled default is always kept.
 With no endpoint configured the plugin uses `$DSH_BROWSER_ENDPOINT` / legacy
 `$DSH_BROWSER_CDP_ENDPOINT`, otherwise launches the local browser. See
 [docs/DETAIL.md](docs/DETAIL.md) for tiers, configuration, requirements and
@@ -85,4 +95,4 @@ skipped.
 
 ## License
 
-MIT. Current version: `0.0.1`.
+MIT. Current version: `0.0.2`.

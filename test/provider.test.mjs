@@ -5,6 +5,7 @@ import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { apply, AutoFetchProvider, Config, DEFAULT_USER_AGENT } from '../index.js'
 
 const ctx = { logger: { debug() {}, warn() {} } }
+const localConfig = (overrides = {}) => Config({ allowPrivateAddresses: true, ...overrides })
 
 /** Serve local responses through the actual HTTP tier, without a CDP dependency. */
 async function fixture(t) {
@@ -68,17 +69,14 @@ async function fixture(t) {
   return `http://127.0.0.1:${server.address().port}`
 }
 
-test('the default User-Agent is the current Chrome 159 UA', () => {
-  assert.equal(
-    DEFAULT_USER_AGENT,
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
-  )
+test('the default User-Agent keeps each tier identity', () => {
+  assert.equal(DEFAULT_USER_AGENT, '')
   assert.equal(Config({}).userAgent, DEFAULT_USER_AGENT)
 })
 
 test('HTTP returns static HTML, redirects, non-2xx status and capped streams without rendering', async t => {
   const origin = await fixture(t)
-  const provider = new AutoFetchProvider(ctx, Config({ maxResponseBytes: 128 }), {
+  const provider = new AutoFetchProvider(ctx, localConfig({ maxResponseBytes: 128 }), {
     render() { assert.fail('unexpected browser attempt') },
   })
   const page = await provider.fetch({ url: origin })
@@ -98,7 +96,7 @@ test('unsupported types, missing content type and declared oversized responses k
   const origin = await fixture(t)
   let attempts = 0
   for (const browser of ['auto', 'always', 'never']) {
-    const provider = new AutoFetchProvider(ctx, Config({ browser, maxResponseBytes: 128 }), {
+    const provider = new AutoFetchProvider(ctx, localConfig({ browser, maxResponseBytes: 128 }), {
       async render() { attempts++; return { ok: false, reason: 'offline' } },
     })
     await assert.rejects(provider.fetch({ url: origin + '/binary' }), { code: 'WEB_UNSUPPORTED_CONTENT_TYPE' })
@@ -112,7 +110,7 @@ test('unsupported types, missing content type and declared oversized responses k
 
 test('redirects revalidate and resolve the proxy for every hop', async t => {
   const origin = await fixture(t)
-  const provider = new AutoFetchProvider(ctx, Config({}), {
+  const provider = new AutoFetchProvider(ctx, localConfig({}), {
     render() { assert.fail('unexpected browser attempt') },
   })
   const seen = []
@@ -164,7 +162,7 @@ test('real DSH proxy policy: proxied redirects and whole-loopback direct routes 
   }
   const disposeProxy = await installProxyFromEnvironment(env, () => {})
   t.after(() => disposeProxy())
-  const provider = new AutoFetchProvider(ctx, Config({}), {
+  const provider = new AutoFetchProvider(ctx, localConfig({}), {
     render() { assert.fail('unexpected browser attempt') },
   })
   const result = await provider.fetch({ url: 'http://fixture.test/a' })
@@ -208,7 +206,7 @@ test('real DSH proxy policy: direct start, proxied redirect, direct final hop', 
   const env = { get: (name) => envMap[name] === undefined ? undefined : { value: envMap[name] } }
   const disposeProxy = await installProxyFromEnvironment(env, () => {})
   t.after(() => disposeProxy())
-  const provider = new AutoFetchProvider(ctx, Config({}), {
+  const provider = new AutoFetchProvider(ctx, localConfig({}), {
     render() { assert.fail('unexpected browser attempt') },
   })
   const result = await provider.fetch({ url: `http://127.0.0.1:${target.address().port}/start` })
@@ -219,7 +217,7 @@ test('real DSH proxy policy: direct start, proxied redirect, direct final hop', 
 
 test('redirect loops stop at the hop cap', async t => {
   const origin = await fixture(t)
-  const provider = new AutoFetchProvider(ctx, Config({}), {
+  const provider = new AutoFetchProvider(ctx, localConfig({}), {
     render() { assert.fail('unexpected browser attempt') },
   })
   await assert.rejects(provider.fetch({ url: origin + '/loop' }), { code: 'WEB_REDIRECT_BLOCKED' })
@@ -228,7 +226,7 @@ test('redirect loops stop at the hop cap', async t => {
 test('an unparseable redirect Location is a provider error, not a transport escalation', async t => {
   const origin = await fixture(t)
   let browserAttempts = 0
-  const provider = new AutoFetchProvider(ctx, Config({}), {
+  const provider = new AutoFetchProvider(ctx, localConfig({}), {
     async render() {
       browserAttempts++
       return { ok: false, reason: 'should not run' }
@@ -239,7 +237,7 @@ test('an unparseable redirect Location is a provider error, not a transport esca
 })
 
 test('an outer TimeoutError abort is cancellation, not the provider deadline', async () => {
-  const provider = new AutoFetchProvider(ctx, Config({}), {
+  const provider = new AutoFetchProvider(ctx, localConfig({}), {
     render() { assert.fail('unexpected browser attempt') },
   })
   const controller = new AbortController()
@@ -249,7 +247,7 @@ test('an outer TimeoutError abort is cancellation, not the provider deadline', a
 
 test('an early transport-level timeout escalates to the browser while the overall deadline is active', async () => {
   let renderCalls = 0
-  const provider = new AutoFetchProvider(ctx, Config({
+  const provider = new AutoFetchProvider(ctx, localConfig({
     requestTimeoutMs: 10_000,
     proxy: 'http://proxy.local:8080',
   }), {
@@ -270,7 +268,7 @@ test('an early transport-level timeout escalates to the browser while the overal
 
 test('an HTTP deadline ends the request without starting the browser', async t => {
   const origin = await fixture(t)
-  const provider = new AutoFetchProvider(ctx, Config({ requestTimeoutMs: 100 }), {
+  const provider = new AutoFetchProvider(ctx, localConfig({ requestTimeoutMs: 100 }), {
     render() { assert.fail('unexpected browser attempt') },
   })
   await assert.rejects(provider.fetch({ url: origin + '/slow' }), { code: 'WEB_FETCH_TIMEOUT' })
@@ -299,10 +297,10 @@ test('cancellation before or at the end of HTTP prevents escalation', async () =
 })
 
 test('a transport error tries the browser and reports both tier failures', async () => {
-  const provider = new AutoFetchProvider(ctx, Config({}), {
+  const provider = new AutoFetchProvider(ctx, localConfig({}), {
     async render() { return { ok: false, reason: 'no browser' } },
   })
-  provider.http.fetch = async () => { throw new Error('connect refused') }
+  provider.http.fetch = async () => { throw new Error('socket hang up') }
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), {
     code: 'WEB_PROVIDER_ERROR',
     message: /HTTP tier: network unreachable; browser tier: no browser/,
@@ -361,4 +359,97 @@ test('plugin registration validates both timeout fields before starting any requ
   assert.equal(registrations, 0)
   apply(harness, Config({ requestTimeoutMs: 2_147_483_647, browserTimeoutMs: 1 }))
   assert.equal(registrations, 1)
+})
+
+
+test('private destinations are rejected by default before either tier runs', async () => {
+  let httpCalls = 0
+  const provider = new AutoFetchProvider(ctx, Config({}), {
+    async render() { httpCalls++; return { ok: false, reason: 'must not run' } },
+  })
+  provider.http.fetch = async () => { httpCalls++; return { url: 'http://127.0.0.1/', statusCode: 200, kind: 'html', html: 'x', body: 'x', truncated: false } }
+  await assert.rejects(provider.fetch({ url: 'http://127.0.0.1:18765/' }), { code: 'WEB_BLOCKED_URL' })
+  await assert.rejects(provider.fetch({ url: 'http://169.254.169.254/latest/meta-data/' }), { code: 'WEB_BLOCKED_URL' })
+  assert.equal(httpCalls, 0)
+})
+
+test('an HTTP redirect to a private address is rejected before the next hop', async () => {
+  let sends = 0
+  const provider = new AutoFetchProvider(ctx, Config({}), {
+    async render() { assert.fail('unexpected browser attempt') },
+  })
+  provider.http.send = async () => {
+    sends++
+    return {
+      status: 302,
+      headers: { get: (name) => name.toLowerCase() === 'location' ? 'http://127.0.0.1:18765/' : null },
+      body: { cancel: async () => {} },
+      url: '',
+    }
+  }
+  await assert.rejects(provider.fetch({ url: 'https://public.example/' }), { code: 'WEB_BLOCKED_URL' })
+  assert.equal(sends, 1)
+})
+
+test('DNS, refused and certificate transport errors do not launch the browser', async () => {
+  for (const message of [
+    'getaddrinfo ENOTFOUND missing.example',
+    'connect ECONNREFUSED 127.0.0.1:9',
+    'unable to verify the first certificate (UNABLE_TO_VERIFY_LEAF_SIGNATURE)',
+  ]) {
+    let renders = 0
+    const provider = new AutoFetchProvider(ctx, Config({}), {
+      async render() { renders++; return { ok: false, reason: 'must not run' } },
+    })
+    provider.http.fetch = async () => { throw new Error(message) }
+    await assert.rejects(provider.fetch({ url: 'https://example.test/' }), { code: 'WEB_PROVIDER_ERROR' })
+    assert.equal(renders, 0, message)
+  }
+})
+
+test('successful results are cached up to the TTL and entry cap', async t => {
+  let hits = 0
+  const server = createServer((request, response) => {
+    hits++
+    response.writeHead(200, { 'content-type': 'text/html' }).end('<h1>cached ' + hits + '</h1>')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
+  const url = `http://127.0.0.1:${server.address().port}/page`
+  const provider = new AutoFetchProvider(ctx, localConfig({ cacheTtlMs: 60_000, maxCacheEntries: 2 }), {
+    render() { assert.fail('unexpected browser attempt') },
+  })
+  const first = await provider.fetch({ url })
+  const second = await provider.fetch({ url })
+  assert.equal(hits, 1)
+  assert.equal(first.body.content, '<h1>cached 1</h1>')
+  assert.equal(second.body.content, '<h1>cached 1</h1>')
+  assert.equal(second.tier, 'http')
+})
+
+test('browser post-validation reports challenge pages rendered directly', async () => {
+  const provider = new AutoFetchProvider(ctx, Config({ browser: 'always' }), {
+    async render() {
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://example.test/',
+        headers: { 'content-type': 'text/html' },
+        html: '<html><body>Verify you are human</body></html>',
+        truncated: false,
+      }
+    },
+  })
+  provider.http.fetch = async url => ({
+    url: url.href,
+    statusCode: 200,
+    kind: 'html',
+    html: '<div id="root">loading</div><script src="/app.js"></script>',
+    body: '<div id="root">loading</div><script src="/app.js"></script>',
+    truncated: false,
+  })
+  await assert.rejects(provider.fetch({ url: 'https://example.test/' }), /anti-bot challenge/)
 })

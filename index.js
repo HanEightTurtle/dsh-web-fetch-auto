@@ -11,13 +11,13 @@
 
 import z from '@deepseek-ai/schemastery'
 import { AutoFetchProvider, PROVIDER_ID } from './lib/provider.js'
-import { BrowserTier, DEFAULT_LAUNCH_ARGS, configuredEndpoint, parsePlaywrightArgs } from './lib/browser.js'
+import { BrowserTier, DEFAULT_BLOCKED_RESOURCE_TYPES, DEFAULT_LAUNCH_ARGS, configuredEndpoint, parsePlaywrightArgs } from './lib/browser.js'
 import { registerSettingsRoute } from './lib/settings-rpc.js'
 
 export { AutoFetchProvider, PROVIDER_ID } from './lib/provider.js'
 export {
   playwrightProxy, playwrightBypass, resolveEndpoint, findLocalExecutable,
-  configuredEndpoint, parsePlaywrightArgs, DEFAULT_LAUNCH_ARGS,
+  configuredEndpoint, parsePlaywrightArgs, DEFAULT_LAUNCH_ARGS, DEFAULT_BLOCKED_RESOURCE_TYPES,
 } from './lib/browser.js'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -36,7 +36,7 @@ export const WAIT_UNTIL = ['load', 'domcontentloaded', 'networkidle', 'commit']
 export const CONNECT_MODES = ['auto', 'cdp', 'endpoint']
 
 /** Default Chrome User-Agent used by both tiers; an empty config keeps each tier's own identity. */
-export const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
+export const DEFAULT_USER_AGENT = ''
 
 /**
  * @typedef {object} Config
@@ -62,6 +62,12 @@ export const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) App
  * @property {boolean} ignoreHttpsErrors - Ignore TLS certificate errors in the browser tier (off by default).
  * @property {string} proxy - Explicit proxy URL; empty follows the process-wide DSH proxy policy.
  * @property {number} requestTimeoutMs - Overall safety deadline for one fetch, in milliseconds.
+ * @property {boolean} allowPrivateAddresses - Permit loopback, private and link-local destinations (off by default).
+ * @property {number} maxBrowserConcurrency - Maximum concurrent browser renders; extra fetches wait in FIFO order.
+ * @property {number} browserIdleTimeoutMs - Idle milliseconds before the shared browser is closed (0 disables).
+ * @property {string[]} blockResourceTypes - Playwright resource types whose requests are aborted.
+ * @property {number} cacheTtlMs - In-memory successful-result cache lifetime in milliseconds (0 disables).
+ * @property {number} maxCacheEntries - Maximum cached results.
  */
 
 /** Declared config schema: every field has a default, so a row states only what it changes. */
@@ -108,8 +114,20 @@ export const Config = z.object({
     .description('Ignore TLS certificate errors in the browser tier. Off by default; enabling weakens HTTPS verification.'),
   proxy: z.string().default('')
     .description('Explicit proxy URL; use http:// or socks5h:// (socks5h resolves DNS through the proxy for both tiers). Empty follows the process-wide DSH proxy policy (HTTP_PROXY, NO_PROXY).'),
-  requestTimeoutMs: z.number().default(120_000)
+  requestTimeoutMs: z.number().default(30_000)
     .description('Overall safety deadline for one fetch, in milliseconds; the tool call budget still applies.'),
+  allowPrivateAddresses: z.boolean().default(false)
+    .description('Allow loopback, private, link-local and reserved destinations. Off by default to prevent SSRF.'),
+  maxBrowserConcurrency: z.number().default(2)
+    .description('Maximum concurrent browser renders; extra fetches wait in FIFO order.'),
+  browserIdleTimeoutMs: z.number().default(60_000)
+    .description('Idle milliseconds before closing the shared browser connection; 0 disables idle reclaim.'),
+  blockResourceTypes: z.array(z.string()).default([...DEFAULT_BLOCKED_RESOURCE_TYPES])
+    .description('Playwright resource types to abort in the browser tier (for example image, font, media).'),
+  cacheTtlMs: z.number().default(30_000)
+    .description('In-memory cache lifetime for successful results, in milliseconds; 0 disables caching.'),
+  maxCacheEntries: z.number().default(32)
+    .description('Maximum number of cached successful results.'),
 })
 
 /** Node timers reduce larger delays to 1 ms. */
@@ -203,6 +221,17 @@ export function validateConfig(config) {
   assertPositiveInteger('maxBodyChars', config.maxBodyChars)
   assertPositiveInteger('maxHtmlChars', config.maxHtmlChars)
   assertPositiveInteger('minTextChars', config.minTextChars)
+  assertPositiveInteger('maxBrowserConcurrency', config.maxBrowserConcurrency)
+  assertPositiveInteger('maxCacheEntries', config.maxCacheEntries)
+  if (!Number.isInteger(config.browserIdleTimeoutMs) || config.browserIdleTimeoutMs < 0 || config.browserIdleTimeoutMs > 2_147_483_647) {
+    throw new Error('web-fetch-auto: browserIdleTimeoutMs must be an integer between 0 and 2147483647 ms')
+  }
+  if (!Number.isInteger(config.cacheTtlMs) || config.cacheTtlMs < 0 || config.cacheTtlMs > 2_147_483_647) {
+    throw new Error('web-fetch-auto: cacheTtlMs must be an integer between 0 and 2147483647 ms')
+  }
+  if (!Array.isArray(config.blockResourceTypes) || config.blockResourceTypes.some(item => typeof item !== 'string')) {
+    throw new Error('web-fetch-auto: blockResourceTypes must be an array of strings')
+  }
   validateProxy(config.proxy)
   if (configured !== '' && !/^(https?|wss?):\/\//i.test(configured)) {
     throw new Error('web-fetch-auto: browserEndpoint must start with http://, https://, ws:// or wss://')

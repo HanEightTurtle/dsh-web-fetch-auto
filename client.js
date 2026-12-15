@@ -30,11 +30,15 @@ window.__ModuleLoader__.load({
         hint_proxy: 'Explicit proxy for both tiers. Use http:// or socks5h:// (socks5h resolves DNS through the proxy for both tiers; socks5:// resolves locally and may fail). Empty follows the DSH proxy policy (HTTP_PROXY / NO_PROXY). Test checks reachability from the DSH Host process, not from the browser.',
         testProxy: 'Test',
         testingProxy: 'Testing…',
+        testBrowser: 'Test browser',
+        testingBrowser: 'Testing browser…',
+        browserTestOk: 'Browser ready ({mode}).',
+        browserTestFail: 'Browser test failed: {reason}',
         proxyEmpty: 'Enter a proxy URL to test.',
         proxyReachable: 'Proxy reachable from DSH ({host}:{port}, {latency} ms).',
         proxyUnreachable: 'Proxy unreachable from DSH: {reason}',
         field_userAgent: 'User-Agent',
-        hint_userAgent: 'User-Agent for both tiers. Defaults to Chrome 159; clear the value to keep each tier’s own identity.',
+        hint_userAgent: 'User-Agent for both tiers. Empty (default) keeps each tier’s own identity so the browser UA matches its client hints.',
         field_waitUntil: 'Navigation condition',
         hint_waitUntil: 'load waits for the load event; networkidle waits for 500 ms of network quiet; commit/domcontentloaded return earlier.',
         field_headless: 'Headless local launch',
@@ -44,10 +48,17 @@ window.__ModuleLoader__.load({
         field_chromeChannel: 'Local browser channel',
         hint_chromeChannel: 'For example chrome or chromium. Empty uses the detected local executable.',
         field_launchArgs: 'Local Chromium arguments (JSON string array)',
-        hint_launchArgs: 'Extra Chromium launch arguments. Defaults to ["--disable-blink-features=AutomationControlled"].',
+        hint_launchArgs: 'Extra Chromium launch arguments; the AutomationControlled default is always kept.',
         field_connectTimeoutMs: 'Connect timeout (ms)',
         field_browserTimeoutMs: 'Navigation timeout (ms)',
         field_requestTimeoutMs: 'Overall request timeout (ms)',
+        field_allowPrivateAddresses: 'Allow private/local addresses',
+        hint_allowPrivateAddresses: 'Off by default. When off, loopback, private, link-local and reserved destinations are rejected in both tiers.',
+        field_maxBrowserConcurrency: 'Max concurrent browser renders',
+        field_browserIdleTimeoutMs: 'Browser idle close (ms)',
+        field_blockResourceTypes: 'Blocked resource types (JSON string array)',
+        field_cacheTtlMs: 'Result cache TTL (ms)',
+        field_maxCacheEntries: 'Max cached results',
         field_maxResponseBytes: 'Max HTTP response bytes',
         field_maxBodyChars: 'Max decoded body chars',
         field_maxHtmlChars: 'Max rendered HTML chars',
@@ -58,7 +69,7 @@ window.__ModuleLoader__.load({
         field_connectOptions: 'Connect options (JSON object)',
         hint_connectOptions: 'Extra options passed to connect/connectOverCDP, such as headers or slowMo.',
         field_launchOptions: 'Launch options (JSON object)',
-        hint_launchOptions: 'Extra options passed to chromium.launch; a launchOptions.args array replaces the derived args.',
+        hint_launchOptions: 'Extra options passed to chromium.launch. A launchOptions.args array is appended to the derived args, which keep the AutomationControlled default.',
         opt_browser_auto: 'auto — escalate on evidence',
         opt_browser_always: 'always — render every HTML page',
         opt_browser_never: 'never — HTTP only',
@@ -106,11 +117,15 @@ window.__ModuleLoader__.load({
         hint_proxy: '两个层级共用的显式代理。代理请填 http:// 或 socks5h://（socks5h 在代理解析 DNS，两个层级都需要；socks5:// 会本地解析 DNS，可能失败）。留空则遵循 DSH 代理策略（HTTP_PROXY / NO_PROXY）。测试按钮从 DSH Host 进程侧检测连通性，而不是从浏览器侧。',
         testProxy: '测试',
         testingProxy: '测试中…',
+        testBrowser: '测试浏览器',
+        testingBrowser: '测试浏览器中…',
+        browserTestOk: '浏览器就绪（{mode}）。',
+        browserTestFail: '浏览器测试失败：{reason}',
         proxyEmpty: '请先填写代理地址再测试。',
         proxyReachable: '代理连通（从 DSH 侧访问 {host}:{port}，{latency} ms）。',
         proxyUnreachable: '代理不通（从 DSH 侧访问失败）：{reason}',
         field_userAgent: 'User-Agent',
-        hint_userAgent: '两个层级使用的 User-Agent，默认是 Chrome 159；留空保持各层自身标识。',
+        hint_userAgent: '两个层级使用的 User-Agent；默认留空，保持各层自身标识，使浏览器 UA 与客户端提示一致。',
         field_waitUntil: '导航完成条件',
         hint_waitUntil: 'load 等待 load 事件；networkidle 等待网络空闲 500ms；commit/domcontentloaded 更早返回。',
         field_headless: '本地启动使用无头模式',
@@ -120,10 +135,17 @@ window.__ModuleLoader__.load({
         field_chromeChannel: '本地浏览器通道',
         hint_chromeChannel: '例如 chrome 或 chromium。留空使用探测到的本地可执行文件。',
         field_launchArgs: '本地 Chromium 参数（JSON 字符串数组）',
-        hint_launchArgs: '额外的 Chromium 启动参数，默认 ["--disable-blink-features=AutomationControlled"]。',
+        hint_launchArgs: '额外的 Chromium 启动参数；始终保留 AutomationControlled 默认参数。',
         field_connectTimeoutMs: '连接超时（毫秒）',
         field_browserTimeoutMs: '导航超时（毫秒）',
         field_requestTimeoutMs: '整体请求超时（毫秒）',
+        field_allowPrivateAddresses: '允许访问本机/内网地址',
+        hint_allowPrivateAddresses: '默认关闭；关闭时两个层级都会拒绝回环、内网、链路本地和保留地址。',
+        field_maxBrowserConcurrency: '浏览器并发渲染上限',
+        field_browserIdleTimeoutMs: '浏览器空闲回收（毫秒）',
+        field_blockResourceTypes: '屏蔽的资源类型（JSON 字符串数组）',
+        field_cacheTtlMs: '结果缓存时间（毫秒）',
+        field_maxCacheEntries: '缓存结果上限',
         field_maxResponseBytes: 'HTTP 响应最大字节数',
         field_maxBodyChars: '解码正文最大字符数',
         field_maxHtmlChars: '渲染 HTML 最大字符数',
@@ -134,7 +156,7 @@ window.__ModuleLoader__.load({
         field_connectOptions: '连接选项（JSON 对象）',
         hint_connectOptions: '传给 connect/connectOverCDP 的额外选项，例如 headers 或 slowMo。',
         field_launchOptions: '启动选项（JSON 对象）',
-        hint_launchOptions: '传给 chromium.launch 的额外选项；launchOptions.args 会替换默认参数列表。',
+        hint_launchOptions: '传给 chromium.launch 的额外选项；launchOptions.args 会追加到派生参数之后，并保留 AutomationControlled 默认参数。',
         opt_browser_auto: 'auto — 按证据升级',
         opt_browser_always: 'always — 渲染所有 HTML',
         opt_browser_never: 'never — 只用 HTTP',
@@ -188,6 +210,12 @@ window.__ModuleLoader__.load({
       { key: 'maxBodyChars', type: 'number' },
       { key: 'maxHtmlChars', type: 'number' },
       { key: 'minTextChars', type: 'number' },
+      { key: 'allowPrivateAddresses', type: 'boolean' },
+      { key: 'maxBrowserConcurrency', type: 'number' },
+      { key: 'browserIdleTimeoutMs', type: 'number' },
+      { key: 'blockResourceTypes', type: 'json', jsonType: 'array' },
+      { key: 'cacheTtlMs', type: 'number' },
+      { key: 'maxCacheEntries', type: 'number' },
       { key: 'playwrightArgs', type: 'json', jsonType: 'array' },
       { key: 'connectOptions', type: 'json', jsonType: 'object' },
       { key: 'launchOptions', type: 'json', jsonType: 'object' },
@@ -417,19 +445,29 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function renderField(field, draft, disabled, t, update, proxyTest = {}) {
+    function renderField(field, draft, disabled, t, update, proxyTest = {}, browserTest = {}) {
       if (field.when !== undefined && !field.when(draft.browserSource)) return null
       const isProxy = field.key === 'proxy'
-      const action = isProxy
-        ? h('button', {
-            type: 'button',
-            style: buttonStyle(disabled || proxyTest.testing === true),
-            disabled: disabled || proxyTest.testing === true,
-            onClick: () => proxyTest.onTest?.(),
-          }, proxyTest.testing === true ? t('testingProxy') : t('testProxy'))
-        : undefined
-      const feedback = isProxy && proxyTest.result
-        ? h('p', { style: proxyTest.result.ok ? styles.notice : styles.error }, proxyTest.result.message)
+      const isBrowserSourceField = field.key === 'chromeExecutablePath' || field.key === 'browserEndpoint'
+      let action
+      if (isProxy) {
+        action = h('button', {
+          type: 'button',
+          style: buttonStyle(disabled || proxyTest.testing === true),
+          disabled: disabled || proxyTest.testing === true,
+          onClick: () => proxyTest.onTest?.(),
+        }, proxyTest.testing === true ? t('testingProxy') : t('testProxy'))
+      } else if (isBrowserSourceField) {
+        action = h('button', {
+          type: 'button',
+          style: buttonStyle(disabled || browserTest.testing === true),
+          disabled: disabled || browserTest.testing === true,
+          onClick: () => browserTest.onTest?.(),
+        }, browserTest.testing === true ? t('testingBrowser') : t('testBrowser'))
+      }
+      const activeTest = isProxy ? proxyTest : (isBrowserSourceField ? browserTest : {})
+      const feedback = (isProxy || isBrowserSourceField) && activeTest.result
+        ? h('p', { style: activeTest.result.ok ? styles.notice : styles.error }, activeTest.result.message)
         : undefined
       return h(FieldControl, {
         key: field.key,
@@ -452,12 +490,15 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState('')
       const [proxyTesting, setProxyTesting] = useState(false)
       const [proxyResult, setProxyResult] = useState(null)
+      const [browserTesting, setBrowserTesting] = useState(false)
+      const [browserResult, setBrowserResult] = useState(null)
 
       const load = async () => {
         setBusy(true)
         setError('')
         setNotice('')
         setProxyResult(null)
+        setBrowserResult(null)
         try {
           const value = await api('load')
           setData(value)
@@ -479,6 +520,7 @@ window.__ModuleLoader__.load({
         setDraft(current => current === null ? current : { ...current, [key]: value })
         setNotice('')
         if (key === 'proxy') setProxyResult(null)
+        if (key === 'chromeExecutablePath' || key === 'browserEndpoint' || key === 'browserSource' || key === 'connectMode') setBrowserResult(null)
       }
 
       const testProxy = async () => {
@@ -514,6 +556,25 @@ window.__ModuleLoader__.load({
           })
         } finally {
           setProxyTesting(false)
+        }
+      }
+
+      const testBrowser = async () => {
+        if (draft === null) return
+        setBrowserTesting(true)
+        setBrowserResult(null)
+        try {
+          const config = buildConfig(draft, t)
+          const value = await api('testBrowser', { config })
+          if (value?.ok === true) {
+            setBrowserResult({ ok: true, message: t('browserTestOk', { mode: String(value.mode ?? '') }) })
+          } else {
+            setBrowserResult({ ok: false, message: t('browserTestFail', { reason: String(value?.message ?? 'failed') }) })
+          }
+        } catch (cause) {
+          setBrowserResult({ ok: false, message: t('browserTestFail', { reason: cause instanceof Error ? cause.message : String(cause) }) })
+        } finally {
+          setBrowserTesting(false)
         }
       }
 
@@ -557,6 +618,10 @@ window.__ModuleLoader__.load({
               testing: proxyTesting,
               result: proxyResult,
               onTest: () => void testProxy(),
+            }, {
+              testing: browserTesting,
+              result: browserResult,
+              onTest: () => void testBrowser(),
             })),
           ),
         ),
