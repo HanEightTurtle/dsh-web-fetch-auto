@@ -303,7 +303,7 @@ test('a transport error tries the browser and reports both tier failures', async
   provider.http.fetch = async () => { throw new Error('socket hang up') }
   await assert.rejects(provider.fetch({ url: 'https://example.test/' }), {
     code: 'WEB_PROVIDER_ERROR',
-    message: /HTTP tier: network unreachable; browser tier: no browser/,
+    message: /HTTP tier: failed to connect for "example\.test"; browser tier: no browser/,
   })
 })
 
@@ -391,18 +391,29 @@ test('an HTTP redirect to a private address is rejected before the next hop', as
   assert.equal(sends, 1)
 })
 
-test('DNS, refused and certificate transport errors do not launch the browser', async () => {
-  for (const message of [
-    'getaddrinfo ENOTFOUND missing.example',
-    'connect ECONNREFUSED 127.0.0.1:9',
-    'unable to verify the first certificate (UNABLE_TO_VERIFY_LEAF_SIGNATURE)',
-  ]) {
+test('DNS, refused and certificate transport errors do not launch the browser and read concisely', async () => {
+  const cases = [
+    ['getaddrinfo ENOTFOUND missing.example', /web fetch failed: DNS lookup failed for "example\.test"/],
+    [
+      'Failed to connect to the server. Reason: hyper_util::client::legacy::Error( Connect, ConnectError( "dns error", DnsError { inner: Os { code: 11001, kind: Uncategorized, message: "不知道这样的主机。", }, }, ), )',
+      /web fetch failed: DNS lookup failed for "example\.test"/,
+    ],
+    ['connect ECONNREFUSED 127.0.0.1:9', /web fetch failed: connection refused for "example\.test"/],
+    ['unable to verify the first certificate (UNABLE_TO_VERIFY_LEAF_SIGNATURE)', /web fetch failed: TLS certificate verification failed for "example\.test"/],
+  ]
+  for (const [message, expected] of cases) {
     let renders = 0
     const provider = new AutoFetchProvider(ctx, Config({}), {
       async render() { renders++; return { ok: false, reason: 'must not run' } },
     })
     provider.http.fetch = async () => { throw new Error(message) }
-    await assert.rejects(provider.fetch({ url: 'https://example.test/' }), { code: 'WEB_PROVIDER_ERROR' })
+    await assert.rejects(provider.fetch({ url: 'https://example.test/' }), (error) => {
+      assert.equal(error.code, 'WEB_PROVIDER_ERROR')
+      assert.match(error.message, expected)
+      assert.equal(error.message.includes('hyper_util'), false)
+      assert.equal(error.message.includes('不知道这样的主机'), false)
+      return true
+    })
     assert.equal(renders, 0, message)
   }
 })

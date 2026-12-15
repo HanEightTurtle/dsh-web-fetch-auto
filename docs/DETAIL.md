@@ -63,10 +63,10 @@ UTF-8 label use strict UTF-8 decoding.
 | Evidence | Escalation |
 | --- | --- |
 | Transport failure that is not DNS, refused-connection or certificate failure | Browser |
-| DNS failure, refused connection, certificate error, unsupported/missing media type, unsupported charset, or declared response size above the HTTP cap | Return the original error |
+| DNS failure, refused connection, certificate error, unsupported/missing media type, unsupported charset, or declared response size above the HTTP cap | Return the original error with a short diagnostic (for example `DNS lookup failed for "host"`); raw transport details stay in `cause` and debug logs |
 | Caller cancellation or request deadline | Stop with `WEB_ABORTED` or `WEB_FETCH_TIMEOUT` |
 | Challenge response: `cf-mitigated: challenge`, an error status with a challenge marker, or a 200/202 soft challenge page with a strong marker or a localized challenge phrase and little visible text | Browser |
-| 2xx HTML whose visible text is under `minTextChars` and that carries framework markup, a dynamic/module script, or any non-analytics app script | Browser |
+| 2xx HTML whose visible text is under `minTextChars` and that carries framework markup, a dynamic/module script, at least two non-analytics app scripts, or one non-analytics script with an empty app mount point | Browser |
 | Any other response, including ordinary 404/500 pages, text and JSON | Returned as is |
 | `browser: always` | Every HTML page is rendered |
 | `browser: never` | HTTP only |
@@ -198,7 +198,7 @@ default.
 | `maxResponseBytes` | `5000000` | HTTP body byte cap. |
 | `maxBodyChars` | `100000` | Decoded body character cap. HTML is cut on a safe tag boundary with open script/style blocks closed. |
 | `maxHtmlChars` | `400000` | Rendered HTML character cap after the DOM has been serialized. |
-| `minTextChars` | `300` | Visible-text threshold for the JavaScript-shell check. Below it, framework markup, dynamic/module scripts, or any non-analytics script escalates to the browser. |
+| `minTextChars` | `300` | Visible-text threshold for the JavaScript-shell check. Below it, framework markup, dynamic/module scripts, at least two non-analytics app scripts, or one such script with an empty app mount point escalates to the browser. |
 | `userAgent` | `""` | `User-Agent` for both tiers; empty keeps each tier's own identity (impit's impersonated identity and the browser's real UA/client hints). |
 | `ignoreHttpsErrors` | `false` | Ignore TLS certificate errors in the browser tier. Off by default; enabling weakens HTTPS verification. |
 | `proxy` | `""` | Explicit proxy URL applied uniformly to HTTP and the browser; use `http://` or `socks5h://`. `socks5h://` resolves DNS through the proxy in both tiers (`impit` gets `socks5h://`; Chromium's context proxy is given `socks5://`, whose SOCKS5 mode also resolves remotely). Plain `socks5://` resolves names locally and may fail with proxies that only accept hostnames; `socks4://` is also accepted. Empty follows the process-wide DSH proxy policy, including `NO_PROXY`. Authenticated SOCKS proxies are rejected because Chromium's per-context proxy does not support them. The **Test** button checks reachability from the DSH Host process (TCP connect, plus a SOCKS5 no-auth greeting) and does not navigate the browser. |

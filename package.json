@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-fetch-auto",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "private": true,
   "type": "module",
   "description": "Auto web fetch backend for DeepSeek Harness: impersonated HTTP first, patchright Chromium via a local browser or CDP/Playwright endpoint when a page needs JavaScript",

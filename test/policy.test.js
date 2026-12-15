@@ -169,3 +169,18 @@ test('TodoMVC-style page with two app scripts and 155 visible chars escalates', 
   assert.equal(looksLikeShell(html, 300), true)
   assert.equal(looksLikeShell(html, 100), false)
 })
+
+
+test('a short static page with one ordinary script does not escalate', () => {
+  const example = '<!doctype html><html><head><title>Example Domain</title></head><body>'
+    + '<div><h1>Example Domain</h1><p>This domain is for use in illustrative examples in documents. '
+    + 'You may use this domain in literature without prior coordination or asking for permission.</p>'
+    + '<p><a href="https://www.iana.org/domains/example">More information...</a></p></div>'
+    + '<script src="/s.js"></script></body></html>'
+  assert.equal(looksLikeShell(example, 300), false)
+  const inlineStatic = '<html><body><h1>Docs</h1><p>' + 'Short static content.'.repeat(5)
+    + '</p><script>window.__theme = "dark"</script></body></html>'
+  assert.equal(looksLikeShell(inlineStatic, 300), false)
+  const singleWithEmptyMount = '<section class="todoapp"></section><p>footer</p><script src="/bundle.js"></script>'
+  assert.equal(looksLikeShell(singleWithEmptyMount, 300), true)
+})

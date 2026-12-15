@@ -11,7 +11,7 @@ subresources (enable `allowPrivateAddresses` to opt in). Local browsers route
 every request through a loopback bridge that applies the DSH proxy policy per
 request. Successful results are cached briefly, browser concurrency and idle
 lifetime are bounded, and a browser fallback that still lands on a challenge or
-unresolved shell is reported as an error. It replaces the fetch backend only —
+unresolved shell is reported as an error. Transport failures use short model-facing messages while raw details stay in the error cause and debug logs. It replaces the fetch backend only —
 `web_fetch`'s schema, prompt text and result card stay in
 `@deepseek-ai/dsh-tool-web`, so no tool context is added.
 
@@ -95,4 +95,4 @@ skipped.
 
 ## License
 
-MIT. Current version: `0.0.3`.
+MIT. Current version: `0.0.4`.
